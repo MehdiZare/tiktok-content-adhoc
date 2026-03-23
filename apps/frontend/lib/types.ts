@@ -2,7 +2,7 @@ export interface JobCreateRequest {
   topic?: string;
   sentences?: string[];
   count: number;
-  image_source: "stock" | "dalle" | "fireworks" | "replicate";
+  image_source: "stock" | "fireworks" | "replicate";
   voiceover: boolean;
   voice_id: string;
   music_filename?: string;
@@ -11,8 +11,9 @@ export interface JobCreateRequest {
 
 export interface JobStatus {
   job_id: string;
-  status: "pending" | "running" | "completed" | "failed";
+  status: "pending" | "running" | "awaiting_review" | "completed" | "failed";
   current_step: string | null;
+  current_phase: string | null;
   progress: number;
   steps_completed: string[];
   sentences: string[] | null;
@@ -34,3 +35,5 @@ export const PIPELINE_STEPS = [
   { key: "generate_voiceover", label: "Voiceover" },
   { key: "build_video", label: "Video" },
 ] as const;
+
+export type Phase = "sentences" | "images" | "slides" | "video";

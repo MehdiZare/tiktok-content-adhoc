@@ -114,7 +114,6 @@ export default function JobForm({ onSubmit, disabled }: Props) {
           className="w-full px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
         >
           <option value="stock">Stock (Unsplash)</option>
-          <option value="dalle">DALL-E 3</option>
           <option value="fireworks">Fireworks (Flux)</option>
           <option value="replicate">Replicate (Recraft v3)</option>
         </select>

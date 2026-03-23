@@ -20,6 +20,41 @@ export async function getJobStatus(jobId: string): Promise<JobStatus> {
   return res.json();
 }
 
+export async function updateSentences(jobId: string, sentences: string[]): Promise<void> {
+  const res = await fetch(`/api/jobs/${jobId}/sentences`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sentences }),
+  });
+  if (!res.ok) throw new Error("Failed to update sentences");
+}
+
+export async function continueJob(jobId: string): Promise<void> {
+  const res = await fetch(`/api/jobs/${jobId}/continue`, { method: "POST" });
+  if (!res.ok) throw new Error("Failed to continue job");
+}
+
+export async function regenerateImage(
+  jobId: string,
+  index: number,
+  source?: string,
+  prompt?: string,
+): Promise<void> {
+  const res = await fetch(`/api/jobs/${jobId}/images/${index}/regenerate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source: source || null, prompt: prompt || null }),
+  });
+  if (!res.ok) throw new Error("Failed to regenerate image");
+}
+
+export async function recomposeSlide(jobId: string, index: number): Promise<void> {
+  const res = await fetch(`/api/jobs/${jobId}/slides/${index}/recompose`, {
+    method: "PATCH",
+  });
+  if (!res.ok) throw new Error("Failed to recompose slide");
+}
+
 export async function uploadMusic(file: File): Promise<string> {
   const formData = new FormData();
   formData.append("file", file);
@@ -37,6 +72,7 @@ export interface SSEHandlers {
   onStepCompleted?: (step: string, progress: number, data?: Record<string, unknown>) => void;
   onImageFetched?: (index: number) => void;
   onSlideComposed?: (index: number) => void;
+  onPhaseComplete?: (phase: string, data?: Record<string, unknown>) => void;
   onJobCompleted?: () => void;
   onJobFailed?: (error: string) => void;
 }
@@ -62,6 +98,11 @@ export function streamJobEvents(jobId: string, handlers: SSEHandlers): EventSour
   source.addEventListener("slide_composed", (e) => {
     const data = JSON.parse((e as MessageEvent).data);
     handlers.onSlideComposed?.(data.index);
+  });
+
+  source.addEventListener("phase_complete", (e) => {
+    const data = JSON.parse((e as MessageEvent).data);
+    handlers.onPhaseComplete?.(data.phase, data);
   });
 
   source.addEventListener("job_completed", () => {

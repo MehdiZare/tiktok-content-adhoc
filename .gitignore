@@ -4,19 +4,23 @@ __pycache__/
 *.pyc
 .env
 
-# Backend
+# Backend runtime
 apps/backend/output/
 apps/backend/jobs/
 apps/backend/uploads/
 
 # Frontend
-apps/frontend/node_modules/
-apps/frontend/.next/
+node_modules/
+.next/
+
+# Generated outputs
+output/
+*.mp4
+*.mp3
 
 # IDE
 .idea/
 *.iml
-.DS_Store
 
 # OS
 .DS_Store

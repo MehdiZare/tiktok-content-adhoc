@@ -4,7 +4,12 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, UploadFile
 from sse_starlette.sse import EventSourceResponse
 
-from api.models import JobCreateRequest, JobStatusResponse
+from api.models import (
+    JobCreateRequest,
+    JobStatusResponse,
+    UpdateSentencesRequest,
+    RegenerateImageRequest,
+)
 from api.job_manager import manager
 
 router = APIRouter(prefix="/api")
@@ -26,6 +31,7 @@ async def get_job(job_id: str) -> JobStatusResponse:
         job_id=job.job_id,
         status=job.status,
         current_step=job.current_step,
+        current_phase=job.current_phase,
         progress=job.progress,
         steps_completed=job.steps_completed,
         sentences=job.sentences,
@@ -61,6 +67,44 @@ async def job_events(job_id: str):
 
     return EventSourceResponse(event_generator())
 
+
+# ---- Editing endpoints ----
+
+@router.patch("/jobs/{job_id}/sentences")
+async def update_sentences(job_id: str, request: UpdateSentencesRequest):
+    if not manager.update_sentences(job_id, request.sentences):
+        raise HTTPException(400, "Cannot update sentences in current state")
+    return {"ok": True}
+
+
+@router.post("/jobs/{job_id}/continue")
+async def continue_job(job_id: str):
+    if not await manager.continue_job(job_id):
+        raise HTTPException(400, "Cannot continue job in current state")
+    return {"ok": True}
+
+
+@router.post("/jobs/{job_id}/images/{index}/regenerate")
+async def regenerate_image(job_id: str, index: int, request: RegenerateImageRequest):
+    success = await manager.regenerate_image(
+        job_id, index,
+        source=request.source,
+        prompt=request.prompt,
+    )
+    if not success:
+        raise HTTPException(400, "Failed to regenerate image")
+    return {"ok": True}
+
+
+@router.patch("/jobs/{job_id}/slides/{index}/recompose")
+async def recompose_slide(job_id: str, index: int):
+    success = await manager.recompose_slide(job_id, index)
+    if not success:
+        raise HTTPException(400, "Failed to recompose slide")
+    return {"ok": True}
+
+
+# ---- File serving ----
 
 @router.get("/jobs/{job_id}/images/{index}")
 async def get_image(job_id: str, index: int):

@@ -8,7 +8,7 @@ class JobCreateRequest(BaseModel):
     topic: str | None = None
     sentences: list[str] | None = None
     count: int = 5
-    image_source: Literal["stock", "dalle", "fireworks", "replicate"] = "stock"
+    image_source: Literal["stock", "fireworks", "replicate"] = "stock"
     voiceover: bool = False
     voice_id: str = "JBFqnCBsd6RMkjVDRZzb"
     music_filename: str | None = None
@@ -21,10 +21,20 @@ class JobCreateRequest(BaseModel):
         return self
 
 
+class UpdateSentencesRequest(BaseModel):
+    sentences: list[str]
+
+
+class RegenerateImageRequest(BaseModel):
+    source: Literal["stock", "fireworks", "replicate"] | None = None
+    prompt: str | None = None
+
+
 class JobStatusResponse(BaseModel):
     job_id: str
-    status: Literal["pending", "running", "completed", "failed"]
+    status: Literal["pending", "running", "awaiting_review", "completed", "failed"]
     current_step: str | None = None
+    current_phase: str | None = None
     progress: float = 0.0
     steps_completed: list[str] = []
     sentences: list[str] | None = None
