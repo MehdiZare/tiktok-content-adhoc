@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import Any, Callable, TypedDict
 
 from langgraph.graph import StateGraph, START, END
 
@@ -17,6 +17,7 @@ class GraphState(TypedDict, total=False):
     image_source: str
     keywords: list[str]
     image_paths: list[str]
+    _progress_callback: Callable[..., Any] | None
 
 
 def _route_entry(state: GraphState) -> str:

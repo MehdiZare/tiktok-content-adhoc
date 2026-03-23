@@ -1,4 +1,5 @@
 from langchain_openai import ChatOpenAI
+from langsmith import traceable
 
 SYSTEM_PROMPT = """You are a TikTok content creator. Generate punchy slide text for a slideshow.
 
@@ -26,8 +27,12 @@ Examples of BAD slide text:
 Return ONLY the slide text, one per line. No extra formatting."""
 
 
+@traceable(run_type="chain", name="generate_sentences")
 def generate_sentences(state: dict) -> dict:
     """Generate sentences from a topic using an LLM, informed by research."""
+    cb = state.get("_progress_callback")
+    if cb: cb("generate_sentences", "started")
+
     topic = state["topic"]
     count = state.get("count", 5)
     research = state.get("research", "")
@@ -44,4 +49,6 @@ def generate_sentences(state: dict) -> dict:
     ])
 
     sentences = [s.strip() for s in response.content.strip().split("\n") if s.strip()]
-    return {"sentences": sentences[:count]}
+    sentences = sentences[:count]
+    if cb: cb("generate_sentences", "completed", {"sentences": sentences})
+    return {"sentences": sentences}

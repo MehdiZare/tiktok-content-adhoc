@@ -1,4 +1,5 @@
 import requests
+from langsmith import traceable
 
 from src.config import settings
 
@@ -13,8 +14,12 @@ Focus on:
 Keep your response focused and factual. No fluff."""
 
 
+@traceable(run_type="chain", name="research_topic")
 def research_topic(state: dict) -> dict:
     """Research a topic using Perplexity AI for grounded, factual content."""
+    cb = state.get("_progress_callback")
+    if cb: cb("research_topic", "started")
+
     topic = state["topic"]
     count = state.get("count", 5)
 
@@ -42,4 +47,5 @@ def research_topic(state: dict) -> dict:
 
     research = result["choices"][0]["message"]["content"]
     print(f"  Research complete ({len(research)} chars)")
+    if cb: cb("research_topic", "completed", {"research": research})
     return {"research": research}

@@ -1,0 +1,127 @@
+version: "3"
+
+tasks:
+  # ==================== Default ====================
+  default:
+    desc: "Show available tasks"
+    cmds:
+      - task --list
+
+  # ==================== Installation ====================
+  install:
+    desc: "Install all dependencies (Python + Node)"
+    cmds:
+      - task: install:py
+      - task: install:js
+
+  install:py:
+    desc: "Install Python dependencies"
+    dir: apps/backend
+    cmd: uv sync
+
+  install:js:
+    desc: "Install Node dependencies"
+    dir: apps/frontend
+    cmd: npm install
+
+  # ==================== Development ====================
+  dev:
+    desc: "Run backend + frontend concurrently"
+    deps:
+      - dev:backend
+      - dev:frontend
+
+  dev:backend:
+    desc: "Run FastAPI development server (port 8000)"
+    dir: apps/backend
+    cmd: uv run uvicorn api.main:app --reload --port 8000
+    dotenv: ["apps/backend/.env"]
+
+  dev:frontend:
+    desc: "Run Next.js development server (port 3000)"
+    dir: apps/frontend
+    cmd: npm run dev
+
+  # ==================== CLI ====================
+  cli:generate:
+    desc: "Generate slideshow via CLI (pass args with -- )"
+    dir: apps/backend
+    cmd: uv run python -m src.slideshow {{.CLI_ARGS}}
+    dotenv: ["apps/backend/.env"]
+
+  cli:eval:
+    desc: "Run image source comparison eval"
+    dir: apps/backend
+    cmd: uv run python -m src.eval {{.CLI_ARGS}}
+    dotenv: ["apps/backend/.env"]
+
+  # ==================== Build ====================
+  build:
+    desc: "Build all projects"
+    cmds:
+      - task: build:frontend
+
+  build:frontend:
+    desc: "Build frontend for production"
+    dir: apps/frontend
+    cmd: npm run build
+
+  # ==================== Dependencies ====================
+  deps:check-updates:
+    desc: "Check for dependency updates"
+    cmds:
+      - cmd: echo "=== Python ==="
+      - cmd: cd apps/backend && uv pip list --outdated
+      - cmd: echo "=== Node ==="
+      - cmd: cd apps/frontend && npm outdated || true
+
+  deps:upgrade:
+    desc: "Upgrade dependencies (minor/patch only)"
+    cmds:
+      - cmd: cd apps/backend && uv sync --upgrade
+      - cmd: cd apps/frontend && npm update
+
+  # ==================== Linting ====================
+  lint:
+    desc: "Run all linters"
+    cmds:
+      - task: lint:py
+      - task: lint:js
+
+  lint:py:
+    desc: "Lint Python code"
+    dir: apps/backend
+    cmd: uv run ruff check .
+
+  lint:py:fix:
+    desc: "Auto-fix Python lint issues"
+    dir: apps/backend
+    cmd: uv run ruff check --fix .
+
+  lint:js:
+    desc: "Lint frontend code"
+    dir: apps/frontend
+    cmd: npm run lint
+
+  format:
+    desc: "Format all code"
+    cmds:
+      - cmd: cd apps/backend && uv run ruff format .
+
+  # ==================== Cleaning ====================
+  clean:
+    desc: "Clean build artifacts and caches"
+    cmds:
+      - rm -rf apps/frontend/node_modules apps/frontend/.next
+      - find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+      - find . -type d -name .ruff_cache -exec rm -rf {} + 2>/dev/null || true
+      - rm -rf apps/backend/jobs apps/backend/uploads apps/backend/output
+
+  # ==================== Deployment ====================
+  deploy:backend:
+    desc: "Deploy backend to Railway"
+    cmd: railway up --service backend
+
+  deploy:backend:logs:
+    desc: "Tail Railway backend logs"
+    cmd: railway logs --service backend

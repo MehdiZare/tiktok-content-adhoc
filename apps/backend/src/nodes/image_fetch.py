@@ -3,6 +3,7 @@ import os
 import time
 
 import requests
+from langsmith import traceable
 from openai import OpenAI
 
 from src.config import settings
@@ -10,6 +11,7 @@ from src.config import settings
 FIREWORKS_URL = "https://api.fireworks.ai/inference/v1/workflows/accounts/fireworks/models/flux-kontext-pro"
 
 
+@traceable(run_type="tool", name="fetch_dalle")
 def _fetch_dalle(keyword: str, index: int) -> str:
     """Generate an image using DALL-E 3."""
     client = OpenAI(api_key=settings.openai_api_key)
@@ -27,6 +29,7 @@ def _fetch_dalle(keyword: str, index: int) -> str:
     return str(path)
 
 
+@traceable(run_type="tool", name="fetch_fireworks")
 def _fetch_fireworks(keyword: str, index: int) -> str:
     """Generate an image using Fireworks Flux Kontext Pro."""
     headers = {
@@ -103,6 +106,7 @@ def _fetch_fireworks(keyword: str, index: int) -> str:
     raise TimeoutError(f"Fireworks generation timed out for: {keyword}")
 
 
+@traceable(run_type="tool", name="fetch_replicate")
 def _fetch_replicate(keyword: str, index: int) -> str:
     """Generate an image using Replicate (Recraft v3) with rate-limit retry."""
     import replicate
@@ -131,6 +135,7 @@ def _fetch_replicate(keyword: str, index: int) -> str:
                 raise
 
 
+@traceable(run_type="tool", name="fetch_stock")
 def _fetch_stock(keyword: str, sentence: str, index: int) -> str:
     """Fetch a stock photo from Unsplash with LLM-assisted selection.
 
@@ -208,8 +213,12 @@ def _fetch_stock(keyword: str, sentence: str, index: int) -> str:
     return str(path)
 
 
+@traceable(run_type="chain", name="fetch_images")
 def fetch_images(state: dict) -> dict:
     """Fetch images for each keyword."""
+    cb = state.get("_progress_callback")
+    if cb: cb("fetch_images", "started")
+
     settings.ensure_dirs()
     keywords = state["keywords"]
     sentences = state.get("sentences", [])
@@ -233,5 +242,7 @@ def fetch_images(state: dict) -> dict:
             raise ValueError(f"Unknown image source: {image_source}")
 
         image_paths.append(path)
+        if cb: cb("image_fetched", "progress", {"index": i, "path": path})
 
+    if cb: cb("fetch_images", "completed", {"image_paths": image_paths})
     return {"image_paths": image_paths}

@@ -1,8 +1,22 @@
+# Python
 .venv/
 __pycache__/
 *.pyc
 .env
-output/
+
+# Backend
+apps/backend/output/
+apps/backend/jobs/
+apps/backend/uploads/
+
+# Frontend
+apps/frontend/node_modules/
+apps/frontend/.next/
+
+# IDE
 .idea/
 *.iml
+.DS_Store
+
+# OS
 .DS_Store

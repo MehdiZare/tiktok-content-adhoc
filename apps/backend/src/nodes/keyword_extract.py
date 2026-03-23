@@ -1,4 +1,5 @@
 from langchain_openai import ChatOpenAI
+from langsmith import traceable
 
 SYSTEM_PROMPT = """You are an expert photo editor choosing stock photos for a TikTok slideshow.
 
@@ -30,8 +31,12 @@ Examples of GOOD queries:
 Return ONE query per line, same order as input. No numbering, no bullets, no extra text."""
 
 
+@traceable(run_type="chain", name="extract_keywords")
 def extract_keywords(state: dict) -> dict:
     """Extract concrete photo search queries from sentences, topic-aware."""
+    cb = state.get("_progress_callback")
+    if cb: cb("extract_keywords", "started")
+
     sentences = state["sentences"]
     topic = state.get("topic", "")
 
@@ -48,4 +53,6 @@ def extract_keywords(state: dict) -> dict:
     keywords = [k.strip().strip('"\'') for k in response.content.strip().split("\n") if k.strip()]
     while len(keywords) < len(sentences):
         keywords.append(sentences[len(keywords)][:30])
-    return {"keywords": keywords[:len(sentences)]}
+    keywords = keywords[:len(sentences)]
+    if cb: cb("extract_keywords", "completed", {"keywords": keywords})
+    return {"keywords": keywords}

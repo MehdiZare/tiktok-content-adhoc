@@ -1,10 +1,12 @@
 from pathlib import Path
 
 from elevenlabs.client import ElevenLabs
+from langsmith import traceable
 
 from src.config import settings
 
 
+@traceable(run_type="tool", name="generate_voiceover")
 def generate_voiceover(
     sentences: list[str],
     output_dir: Path | None = None,

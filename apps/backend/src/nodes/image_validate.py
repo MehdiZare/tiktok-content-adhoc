@@ -1,4 +1,5 @@
 from langchain_openai import ChatOpenAI
+from langsmith import traceable
 
 from src.config import settings
 
@@ -20,8 +21,12 @@ Respond with one line per slide:
 - BAD: replacement search query here"""
 
 
+@traceable(run_type="chain", name="validate_images")
 def validate_images(state: dict) -> dict:
     """Check if fetched images match their sentences. Returns replacement queries for bad matches."""
+    cb = state.get("_progress_callback")
+    if cb: cb("validate_images", "started")
+
     sentences = state.get("sentences", [])
     image_paths = state.get("image_paths", [])
     keywords = state.get("keywords", [])
@@ -29,6 +34,7 @@ def validate_images(state: dict) -> dict:
 
     # Only validate stock images (AI-generated images are prompted directly)
     if image_source != "stock":
+        if cb: cb("validate_images", "completed")
         return {}
 
     # We need the Unsplash descriptions to validate
@@ -78,6 +84,7 @@ def validate_images(state: dict) -> dict:
             print(f"  Slide {i+1}: GOOD match")
 
     if not replacements:
+        if cb: cb("validate_images", "completed")
         return {}
 
     # Re-fetch replacement images
@@ -89,4 +96,5 @@ def validate_images(state: dict) -> dict:
         new_path = _fetch_stock(query, sentence, idx)
         new_image_paths[idx] = new_path
 
+    if cb: cb("validate_images", "completed")
     return {"image_paths": new_image_paths}

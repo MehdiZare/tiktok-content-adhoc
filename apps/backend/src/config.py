@@ -38,9 +38,14 @@ class Settings(BaseSettings):
     def slides_dir(self) -> Path:
         return self.output_dir / "slides"
 
+    @property
+    def audio_dir(self) -> Path:
+        return self.output_dir / "audio"
+
     def ensure_dirs(self):
         self.images_dir.mkdir(parents=True, exist_ok=True)
         self.slides_dir.mkdir(parents=True, exist_ok=True)
+        self.audio_dir.mkdir(parents=True, exist_ok=True)
 
 
 class SlideshowState(BaseModel):
