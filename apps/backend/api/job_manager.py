@@ -2,12 +2,13 @@ import asyncio
 import traceback
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from langsmith import traceable
 
 from api.models import JobCreateRequest
+from api import db
 
 
 PHASES = ["sentences", "images", "slides", "video"]
@@ -40,8 +41,9 @@ class JobState:
     image_paths: list[str] | None = None
     slide_paths: list[str] | None = None
     video_path: str | None = None
+    text_style: dict | None = None
     error: str | None = None
-    created_at: datetime = field(default_factory=datetime.now)
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     event_queues: list[asyncio.Queue] = field(default_factory=list)
     task: asyncio.Task | None = None
     # Internal state for phase management
@@ -52,10 +54,58 @@ class JobState:
 class JobManager:
     def __init__(self):
         self.jobs: dict[str, JobState] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    async def init(self):
+        """Initialize DB and load persisted jobs into memory."""
+        await db.init_db()
+        rows = await db.load_all_jobs()
+        for row in rows:
+            job = JobState(
+                job_id=row["job_id"],
+                config=row["config"],
+                status=row["status"],
+                current_step=row["current_step"],
+                current_phase=row["current_phase"],
+                progress=row["progress"],
+                steps_completed=row["steps_completed"],
+                sentences=row["sentences"],
+                keywords=row["keywords"],
+                image_paths=row["image_paths"],
+                slide_paths=row["slide_paths"],
+                video_path=row["video_path"],
+                error=row["error"],
+                created_at=row["created_at"],
+            )
+            # Running jobs that were interrupted become awaiting_review at their last phase
+            if job.status == "running":
+                job.status = "awaiting_review"
+            self.jobs[job.job_id] = job
+
+    def _save(self, job: JobState):
+        """Schedule a DB save (thread-safe)."""
+        if self._loop and self._loop.is_running():
+            self._loop.call_soon_threadsafe(
+                lambda: self._loop.create_task(db.save_job(job))
+            )
+        else:
+            asyncio.ensure_future(db.save_job(job))
 
     def _push_event(self, job: JobState, event: str, data: dict):
+        msg = {"event": event, "data": data}
         for q in job.event_queues:
-            q.put_nowait({"event": event, "data": data})
+            if self._loop and self._loop.is_running():
+                self._loop.call_soon_threadsafe(q.put_nowait, msg)
+            else:
+                q.put_nowait(msg)
+
+    def _close_streams(self, job: JobState):
+        """Send None to all queues to terminate SSE streams."""
+        for q in job.event_queues:
+            if self._loop and self._loop.is_running():
+                self._loop.call_soon_threadsafe(q.put_nowait, None)
+            else:
+                q.put_nowait(None)
 
     def _progress_callback(self, job: JobState, step: str, status: str, data: dict | None = None):
         if status == "started":
@@ -81,7 +131,13 @@ class JobManager:
     def _get_job_settings(self, job: JobState):
         from src.config import Settings
         if not job._job_settings:
-            job_dir = Path("jobs") / job.job_id
+            # Use ET datetime with seconds for the folder name
+            from zoneinfo import ZoneInfo
+            et_now = job.created_at.astimezone(ZoneInfo("America/New_York"))
+            folder_name = et_now.strftime("%Y%m%d_%H%M%S")
+            # Store outputs at project root: ../../outputs/<timestamp>/
+            project_root = Path(__file__).resolve().parent.parent.parent.parent
+            job_dir = project_root / "outputs" / folder_name
             job._job_settings = Settings(output_dir=job_dir)
             job._job_settings.ensure_dirs()
         return job._job_settings
@@ -185,7 +241,7 @@ class JobManager:
             cb("compose_slides", "started")
             slide_paths = []
             for i, (img_path, text) in enumerate(zip(job.image_paths, job.sentences)):
-                slide = compose_slide(img_path, text, i)
+                slide = compose_slide(img_path, text, i, style=job.text_style)
                 slide_paths.append(slide)
                 self._push_event(job, "slide_composed", {
                     "index": i,
@@ -248,17 +304,21 @@ class JobManager:
         """Pause the job for user review after a phase completes."""
         job.status = "awaiting_review"
         job.current_phase = phase
+        self._save(job)
         self._push_event(job, "phase_complete", {
             "phase": phase,
             "progress": job.progress,
             "sentences": job.sentences,
             "keywords": job.keywords,
         })
+        self._close_streams(job)
 
     async def create_job(self, config: JobCreateRequest) -> str:
+        self._loop = asyncio.get_running_loop()
         job_id = uuid.uuid4().hex[:12]
         job = JobState(job_id=job_id, config=config)
         self.jobs[job_id] = job
+        await db.save_job(job)
 
         async def run():
             job.status = "running"
@@ -271,15 +331,16 @@ class JobManager:
                 job.status = "failed"
                 job.error = str(e)
                 traceback.print_exc()
+                await db.save_job(job)
                 self._push_event(job, "job_failed", {"error": str(e)})
-                for q in job.event_queues:
-                    q.put_nowait(None)
+                self._close_streams(job)
 
         job.task = asyncio.create_task(run())
         return job_id
 
     async def continue_job(self, job_id: str) -> bool:
         """Continue to the next phase after user review."""
+        self._loop = asyncio.get_running_loop()
         job = self.jobs.get(job_id)
         if not job or job.status != "awaiting_review":
             return False
@@ -298,26 +359,35 @@ class JobManager:
                 elif phase == "slides":
                     await asyncio.to_thread(self._run_phase_4, job)
                     job.status = "completed"
+                    await db.save_job(job)
                     self._push_event(job, "job_completed", {"job_id": job_id, "progress": 1.0})
-                    for q in job.event_queues:
-                        q.put_nowait(None)
+                    self._close_streams(job)
             except Exception as e:
                 job.status = "failed"
                 job.error = str(e)
                 traceback.print_exc()
+                await db.save_job(job)
                 self._push_event(job, "job_failed", {"error": str(e)})
-                for q in job.event_queues:
-                    q.put_nowait(None)
+                self._close_streams(job)
 
         job.task = asyncio.create_task(run_next())
         return True
 
-    def update_sentences(self, job_id: str, sentences: list[str]) -> bool:
+    def update_style(self, job_id: str, style: dict) -> bool:
+        """Update text style for a job."""
+        job = self.jobs.get(job_id)
+        if not job:
+            return False
+        job.text_style = style
+        return True
+
+    async def update_sentences(self, job_id: str, sentences: list[str]) -> bool:
         """Update sentences for a job (while in awaiting_review)."""
         job = self.jobs.get(job_id)
         if not job or job.status != "awaiting_review":
             return False
         job.sentences = sentences
+        await db.save_job(job)
         self._push_event(job, "sentences_updated", {"sentences": sentences})
         return True
 
@@ -403,6 +473,33 @@ class JobManager:
             return False
         finally:
             self._unpatch_settings()
+
+    async def delete_job(self, job_id: str) -> bool:
+        """Delete a job and its output files."""
+        job = self.jobs.get(job_id)
+        if not job:
+            return False
+
+        # Cancel running task
+        if job.task and not job.task.done():
+            job.task.cancel()
+
+        # Close SSE streams
+        self._close_streams(job)
+
+        # Delete output directory
+        job_settings = self._get_job_settings(job)
+        output_dir = job_settings.output_dir
+        if output_dir.exists():
+            import shutil
+            shutil.rmtree(output_dir)
+
+        # Remove from DB
+        await db.delete_job(job_id)
+
+        # Remove from memory
+        del self.jobs[job_id]
+        return True
 
     def get_job(self, job_id: str) -> JobState | None:
         return self.jobs.get(job_id)

@@ -2,21 +2,29 @@
 
 import { useState } from "react";
 import { JobCreateRequest } from "@/lib/types";
+import SentencePreview from "@/components/sentence-preview";
 
 interface Props {
   onSubmit: (config: JobCreateRequest) => void;
   disabled: boolean;
+  initialData?: Partial<JobCreateRequest>;
 }
 
-export default function JobForm({ onSubmit, disabled }: Props) {
-  const [inputMode, setInputMode] = useState<"topic" | "sentences">("topic");
-  const [topic, setTopic] = useState("");
-  const [sentences, setSentences] = useState("");
-  const [count, setCount] = useState(5);
-  const [imageSource, setImageSource] = useState<JobCreateRequest["image_source"]>("stock");
-  const [voiceover, setVoiceover] = useState(false);
-  const [voiceId, setVoiceId] = useState("JBFqnCBsd6RMkjVDRZzb");
-  const [slideDuration, setSlideDuration] = useState(4);
+export default function JobForm({ onSubmit, disabled, initialData }: Props) {
+  const [inputMode, setInputMode] = useState<"topic" | "sentences">(
+    initialData?.sentences ? "sentences" : "topic",
+  );
+  const [topic, setTopic] = useState(initialData?.topic || "");
+  const [customSentences, setCustomSentences] = useState<string[]>(
+    initialData?.sentences || [""],
+  );
+  const [count, setCount] = useState(initialData?.count || 5);
+  const [imageSource, setImageSource] = useState<JobCreateRequest["image_source"]>(
+    initialData?.image_source || "stock",
+  );
+  const [voiceover, setVoiceover] = useState(initialData?.voiceover || false);
+  const [voiceId, setVoiceId] = useState(initialData?.voice_id || "JBFqnCBsd6RMkjVDRZzb");
+  const [slideDuration, setSlideDuration] = useState(initialData?.slide_duration || 4);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -30,7 +38,10 @@ export default function JobForm({ onSubmit, disabled }: Props) {
     if (inputMode === "topic") {
       config.topic = topic;
     } else {
-      config.sentences = sentences.split("\n").filter((s) => s.trim());
+      const cleaned = customSentences.filter((s) => s.trim());
+      if (cleaned.length === 0) return;
+      config.sentences = cleaned;
+      config.count = cleaned.length;
     }
     onSubmit(config);
   }
@@ -91,19 +102,12 @@ export default function JobForm({ onSubmit, disabled }: Props) {
           </div>
         </>
       ) : (
-        <div>
-          <label className="block text-sm font-medium text-zinc-400 mb-1">
-            Sentences (one per line)
-          </label>
-          <textarea
-            value={sentences}
-            onChange={(e) => setSentences(e.target.value)}
-            rows={6}
-            placeholder={"Fact 1: Most FIRE followers save 50-70% of income\nTip 2: Use the 4% rule to know your number"}
-            className="w-full px-3 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-none"
-            required
-          />
-        </div>
+        <SentencePreview
+          sentences={customSentences}
+          editable
+          autoSave
+          onSave={setCustomSentences}
+        />
       )}
 
       <div>

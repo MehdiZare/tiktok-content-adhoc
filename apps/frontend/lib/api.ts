@@ -1,4 +1,4 @@
-import { JobCreateRequest, JobStatus } from "./types";
+import { JobCreateRequest, JobStatus, TextStyle } from "./types";
 
 export async function createJob(config: JobCreateRequest): Promise<string> {
   const res = await fetch("/api/jobs", {
@@ -14,10 +14,21 @@ export async function createJob(config: JobCreateRequest): Promise<string> {
   return data.job_id;
 }
 
+export async function listJobs(): Promise<JobStatus[]> {
+  const res = await fetch("/api/jobs");
+  if (!res.ok) throw new Error("Failed to list jobs");
+  return res.json();
+}
+
 export async function getJobStatus(jobId: string): Promise<JobStatus> {
   const res = await fetch(`/api/jobs/${jobId}`);
   if (!res.ok) throw new Error("Failed to fetch job status");
   return res.json();
+}
+
+export async function deleteJob(jobId: string): Promise<void> {
+  const res = await fetch(`/api/jobs/${jobId}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Failed to delete job");
 }
 
 export async function updateSentences(jobId: string, sentences: string[]): Promise<void> {
@@ -55,6 +66,15 @@ export async function recomposeSlide(jobId: string, index: number): Promise<void
   if (!res.ok) throw new Error("Failed to recompose slide");
 }
 
+export async function updateStyle(jobId: string, style: TextStyle): Promise<void> {
+  const res = await fetch(`/api/jobs/${jobId}/style`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(style),
+  });
+  if (!res.ok) throw new Error("Failed to update style");
+}
+
 export async function uploadMusic(file: File): Promise<string> {
   const formData = new FormData();
   formData.append("file", file);
@@ -65,6 +85,12 @@ export async function uploadMusic(file: File): Promise<string> {
   if (!res.ok) throw new Error("Failed to upload music");
   const data = await res.json();
   return data.filename;
+}
+
+export async function getKeyStatus(): Promise<Record<string, { configured: boolean; masked: string }>> {
+  const res = await fetch("/api/settings/keys");
+  if (!res.ok) throw new Error("Failed to fetch key status");
+  return res.json();
 }
 
 export interface SSEHandlers {

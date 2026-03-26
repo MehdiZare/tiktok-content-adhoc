@@ -30,6 +30,17 @@ class RegenerateImageRequest(BaseModel):
     prompt: str | None = None
 
 
+class TextStyleRequest(BaseModel):
+    fontSize: int = 58
+    fontWeight: Literal["light", "medium", "bold", "black"] = "bold"
+    textColor: str = "#ffffff"
+    strokeSize: int = 0
+    strokeColor: str = "#000000"
+    labelColor: str = "#ffc83c"
+    background: Literal["none", "dark_box", "highlight"] = "dark_box"
+    position: Literal["top", "center", "bottom"] = "top"
+
+
 class JobStatusResponse(BaseModel):
     job_id: str
     status: Literal["pending", "running", "awaiting_review", "completed", "failed"]

@@ -37,3 +37,25 @@ export const PIPELINE_STEPS = [
 ] as const;
 
 export type Phase = "sentences" | "images" | "slides" | "video";
+
+export interface TextStyle {
+  fontSize: number;
+  fontWeight: "light" | "medium" | "bold" | "black";
+  textColor: string;
+  strokeSize: number;
+  strokeColor: string;
+  labelColor: string;
+  background: "none" | "dark_box" | "highlight";
+  position: "top" | "center" | "bottom";
+}
+
+export const DEFAULT_TEXT_STYLE: TextStyle = {
+  fontSize: 58,
+  fontWeight: "bold",
+  textColor: "#ffffff",
+  strokeSize: 0,
+  strokeColor: "#000000",
+  labelColor: "#ffc83c",
+  background: "dark_box",
+  position: "top",
+};

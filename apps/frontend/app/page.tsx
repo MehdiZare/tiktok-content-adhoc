@@ -1,271 +1,188 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
-import { JobCreateRequest, Phase } from "@/lib/types";
-import {
-  createJob,
-  streamJobEvents,
-  updateSentences,
-  continueJob,
-  regenerateImage,
-  recomposeSlide,
-} from "@/lib/api";
-import JobForm from "@/components/job-form";
-import ProgressTimeline from "@/components/progress-timeline";
-import SentencePreview from "@/components/sentence-preview";
-import ImageGallery from "@/components/image-gallery";
-import SlidePreview from "@/components/slide-preview";
-import VideoPlayer from "@/components/video-player";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { JobStatus } from "@/lib/types";
+import { listJobs, deleteJob } from "@/lib/api";
+import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/base/buttons/button";
+import SlideshowCard from "@/components/slideshow-card";
+import { Plus } from "@untitledui/icons/Plus";
 
-export default function Home() {
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
-  const [continuing, setContinuing] = useState(false);
-  const [currentStep, setCurrentStep] = useState<string | null>(null);
-  const [currentPhase, setCurrentPhase] = useState<Phase | null>(null);
-  const [stepsCompleted, setStepsCompleted] = useState<string[]>([]);
-  const [sentences, setSentences] = useState<string[]>([]);
-  const [imageCount, setImageCount] = useState(0);
-  const [slideCount, setSlideCount] = useState(0);
-  const [videoReady, setVideoReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState(0);
-  const eventSourceRef = useRef<EventSource | null>(null);
+type FilterTab = "all" | "in_progress" | "completed" | "failed";
 
-  const connectSSE = useCallback(
-    (id: string) => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
+const FILTER_TABS: { key: FilterTab; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "in_progress", label: "In Progress" },
+  { key: "completed", label: "Completed" },
+  { key: "failed", label: "Failed" },
+];
 
-      eventSourceRef.current = streamJobEvents(id, {
-        onStepStarted(step, prog) {
-          setCurrentStep(step);
-          setProgress(prog);
-        },
-        onStepCompleted(step, prog, data) {
-          setStepsCompleted((prev) =>
-            prev.includes(step) ? prev : [...prev, step],
-          );
-          setProgress(prog);
-          if (data?.sentences) {
-            setSentences(data.sentences as string[]);
-          }
-        },
-        onImageFetched(index) {
-          setImageCount(index + 1);
-        },
-        onSlideComposed(index) {
-          setSlideCount(index + 1);
-        },
-        onPhaseComplete(phase) {
-          setCurrentPhase(phase as Phase);
-          setRunning(false);
-          setContinuing(false);
-        },
-        onJobCompleted() {
-          setVideoReady(true);
-          setRunning(false);
-          setContinuing(false);
-          setProgress(1);
-        },
-        onJobFailed(err) {
-          setError(err);
-          setRunning(false);
-          setContinuing(false);
-        },
-      });
-    },
-    [],
+function filterJobs(jobs: JobStatus[], tab: FilterTab): JobStatus[] {
+  switch (tab) {
+    case "in_progress":
+      return jobs.filter((j) => j.status === "running" || j.status === "pending" || j.status === "awaiting_review");
+    case "completed":
+      return jobs.filter((j) => j.status === "completed");
+    case "failed":
+      return jobs.filter((j) => j.status === "failed");
+    default:
+      return jobs;
+  }
+}
+
+function SkeletonCard() {
+  return (
+    <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden animate-pulse">
+      <div className="aspect-video bg-zinc-800" />
+      <div className="p-4 space-y-2">
+        <div className="h-4 bg-zinc-800 rounded w-3/4" />
+        <div className="h-3 bg-zinc-800 rounded w-1/2" />
+      </div>
+    </div>
   );
+}
 
-  const handleSubmit = useCallback(
-    async (config: JobCreateRequest) => {
-      setRunning(true);
-      setCurrentStep(null);
-      setCurrentPhase(null);
-      setStepsCompleted([]);
-      setSentences([]);
-      setImageCount(0);
-      setSlideCount(0);
-      setVideoReady(false);
-      setError(null);
-      setProgress(0);
-
-      try {
-        const id = await createJob(config);
-        setJobId(id);
-        connectSSE(id);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to start job");
-        setRunning(false);
-      }
-    },
-    [connectSSE],
+function EmptyState({ filtered, onCreateClick }: { filtered: boolean; onCreateClick: () => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-24 px-6">
+      <div className="w-20 h-20 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-6">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-zinc-600">
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+          <circle cx="8.5" cy="8.5" r="1.5" />
+          <polyline points="21 15 16 10 5 21" />
+        </svg>
+      </div>
+      {filtered ? (
+        <>
+          <h3 className="text-lg font-semibold text-zinc-100 mb-1">No matching slideshows</h3>
+          <p className="text-sm text-zinc-500 mb-6">Try a different filter to find what you are looking for.</p>
+        </>
+      ) : (
+        <>
+          <h3 className="text-lg font-semibold text-zinc-100 mb-1">No slideshows yet</h3>
+          <p className="text-sm text-zinc-500 mb-6">Create your first slideshow to get started.</p>
+          <Button color="primary" size="md" iconLeading={Plus} onClick={onCreateClick}>
+            Create your first slideshow
+          </Button>
+        </>
+      )}
+    </div>
   );
+}
 
-  const handleSaveSentences = useCallback(
-    async (updated: string[]) => {
-      if (!jobId) return;
-      try {
-        await updateSentences(jobId, updated);
-        setSentences(updated);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to save");
-      }
-    },
-    [jobId],
-  );
+export default function DashboardPage() {
+  const router = useRouter();
+  const [jobs, setJobs] = useState<JobStatus[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<FilterTab>("all");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const handleContinue = useCallback(async () => {
-    if (!jobId) return;
-    setContinuing(true);
-    setRunning(true);
+  useEffect(() => {
+    listJobs()
+      .then((data) => {
+        // Sort newest first
+        data.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        setJobs(data);
+      })
+      .catch(() => setJobs([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleDelete = useCallback(async (jobId: string) => {
+    if (deletingId) return;
+    setDeletingId(jobId);
     try {
-      connectSSE(jobId);
-      await continueJob(jobId);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to continue");
-      setRunning(false);
-      setContinuing(false);
+      await deleteJob(jobId);
+      setJobs((prev) => prev.filter((j) => j.job_id !== jobId));
+    } catch {
+      // silently fail
+    } finally {
+      setDeletingId(null);
     }
-  }, [jobId, connectSSE]);
+  }, [deletingId]);
 
-  const handleRegenerateImage = useCallback(
-    async (index: number, source: string, prompt?: string) => {
-      if (!jobId) return;
-      await regenerateImage(jobId, index, source, prompt);
+  const handleCardClick = useCallback(
+    (job: JobStatus) => {
+      router.push(`/create?job=${job.job_id}`);
     },
-    [jobId],
+    [router],
   );
 
-  const handleRecomposeSlide = useCallback(
-    async (index: number) => {
-      if (!jobId) return;
-      await recomposeSlide(jobId, index);
-    },
-    [jobId],
-  );
+  const handleNewSlideshow = useCallback(() => {
+    router.push("/create");
+  }, [router]);
 
-  // Phase labels for the continue button
-  const continueLabels: Record<Phase, string> = {
-    sentences: "Continue to Images",
-    images: "Continue to Slides",
-    slides: "Build Video",
-    video: "Done",
-  };
-
-  const isAwaitingReview = currentPhase && !running;
+  const filtered = filterJobs(jobs, activeTab);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      <header className="mb-8">
-        <h1 className="text-2xl font-bold text-zinc-100">
-          TikTok Content Playground
-        </h1>
-        <p className="text-zinc-500 text-sm mt-1">
-          Generate slideshow videos with AI-powered content and images
-        </p>
-      </header>
+    <div className="min-h-screen flex flex-col">
+      <PageHeader
+        title="My Slideshows"
+        description="All your generated slideshows"
+        action={
+          <Button color="primary" size="md" iconLeading={Plus} onClick={handleNewSlideshow}>
+            New Slideshow
+          </Button>
+        }
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-8">
-        {/* Left: Config */}
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-          <JobForm onSubmit={handleSubmit} disabled={running || !!currentPhase} />
-        </div>
+      <div className="flex-1 px-6 py-6">
+        <div className="max-w-6xl mx-auto">
+          {/* Filter tabs */}
+          <div className="flex items-center gap-1 mb-6 border-b border-zinc-800">
+            {FILTER_TABS.map((tab) => {
+              const count = filterJobs(jobs, tab.key).length;
+              const isActive = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`px-4 py-2.5 text-sm font-medium transition-colors relative ${
+                    isActive
+                      ? "text-zinc-100"
+                      : "text-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  {tab.label}
+                  {!loading && (
+                    <span className={`ml-1.5 text-xs ${isActive ? "text-zinc-400" : "text-zinc-600"}`}>
+                      {count}
+                    </span>
+                  )}
+                  {isActive && (
+                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-zinc-100 rounded-full" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Right: Results */}
-        <div className="space-y-6">
-          {/* Progress bar */}
-          {(running || stepsCompleted.length > 0) && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-zinc-400">
-                  Progress
-                </span>
-                <span className="text-sm text-zinc-500">
-                  {Math.round(progress * 100)}%
-                </span>
-              </div>
-              <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-amber-500 rounded-full transition-all duration-500"
-                  style={{ width: `${progress * 100}%` }}
+          {/* Loading skeleton */}
+          {loading && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <SkeletonCard key={i} />
+              ))}
+            </div>
+          )}
+
+          {/* Empty state */}
+          {!loading && filtered.length === 0 && (
+            <EmptyState filtered={activeTab !== "all" && jobs.length > 0} onCreateClick={handleNewSlideshow} />
+          )}
+
+          {/* Job grid */}
+          {!loading && filtered.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filtered.map((job) => (
+                <SlideshowCard
+                  key={job.job_id}
+                  job={job}
+                  onClick={() => handleCardClick(job)}
+                  onDelete={() => handleDelete(job.job_id)}
                 />
-              </div>
-            </div>
-          )}
-
-          {/* Timeline */}
-          {(running || stepsCompleted.length > 0) && (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <ProgressTimeline
-                currentStep={currentStep}
-                stepsCompleted={stepsCompleted}
-                error={error}
-              />
-            </div>
-          )}
-
-          {/* Sentences — editable when awaiting review at sentences phase */}
-          {sentences.length > 0 && (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <SentencePreview
-                sentences={sentences}
-                editable={currentPhase === "sentences"}
-                onSave={handleSaveSentences}
-              />
-            </div>
-          )}
-
-          {/* Images — editable when awaiting review at images phase */}
-          {imageCount > 0 && jobId && (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <ImageGallery
-                jobId={jobId}
-                count={imageCount}
-                editable={currentPhase === "images"}
-                onRegenerate={handleRegenerateImage}
-              />
-            </div>
-          )}
-
-          {/* Slides — editable when awaiting review at slides phase */}
-          {slideCount > 0 && jobId && (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <SlidePreview
-                jobId={jobId}
-                count={slideCount}
-                editable={currentPhase === "slides"}
-                onRecompose={handleRecomposeSlide}
-              />
-            </div>
-          )}
-
-          {/* Continue button — shown when paused for review */}
-          {isAwaitingReview && currentPhase !== "video" && (
-            <button
-              onClick={handleContinue}
-              disabled={continuing}
-              className="w-full py-3 bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-700 disabled:text-zinc-500 text-black font-semibold rounded-xl text-lg transition"
-            >
-              {continuing
-                ? "Processing..."
-                : continueLabels[currentPhase]}
-            </button>
-          )}
-
-          {/* Video */}
-          {videoReady && jobId && (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <VideoPlayer jobId={jobId} />
-            </div>
-          )}
-
-          {/* Error */}
-          {error && (
-            <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 text-red-400 text-sm">
-              {error}
+              ))}
             </div>
           )}
         </div>

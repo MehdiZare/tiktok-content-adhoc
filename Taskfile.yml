@@ -32,15 +32,15 @@ tasks:
       - dev:frontend
 
   dev:backend:
-    desc: "Run FastAPI development server (port 8000)"
+    desc: "Run FastAPI development server (port 4100)"
     dir: apps/backend
-    cmd: uv run uvicorn api.main:app --reload --port 8000
-    dotenv: ["apps/backend/.env"]
+    cmd: uv run python -m uvicorn api.main:app --reload --port 4100
+    dotenv: [".env"]
 
   dev:frontend:
-    desc: "Run Next.js development server (port 3000)"
+    desc: "Run Next.js development server (port 4000)"
     dir: apps/frontend
-    cmd: npm run dev
+    cmd: npm run dev -- --port 4000
 
   # ==================== CLI ====================
   cli:generate:

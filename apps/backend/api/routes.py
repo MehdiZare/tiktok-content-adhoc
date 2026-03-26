@@ -9,10 +9,41 @@ from api.models import (
     JobStatusResponse,
     UpdateSentencesRequest,
     RegenerateImageRequest,
+    TextStyleRequest,
 )
 from api.job_manager import manager
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/jobs")
+async def list_jobs() -> list[JobStatusResponse]:
+    jobs = []
+    for job in manager.jobs.values():
+        jobs.append(JobStatusResponse(
+            job_id=job.job_id,
+            status=job.status,
+            current_step=job.current_step,
+            current_phase=job.current_phase,
+            progress=job.progress,
+            steps_completed=job.steps_completed,
+            sentences=job.sentences,
+            keywords=job.keywords,
+            image_urls=[f"/api/jobs/{job.job_id}/images/{i}" for i in range(len(job.image_paths))] if job.image_paths else None,
+            slide_urls=[f"/api/jobs/{job.job_id}/slides/{i}" for i in range(len(job.slide_paths))] if job.slide_paths else None,
+            video_url=f"/api/jobs/{job.job_id}/video" if job.video_path else None,
+            error=job.error,
+            created_at=job.created_at,
+        ))
+    jobs.sort(key=lambda j: j.created_at, reverse=True)
+    return jobs
+
+
+@router.delete("/jobs/{job_id}")
+async def delete_job(job_id: str):
+    if not await manager.delete_job(job_id):
+        raise HTTPException(404, "Job not found")
+    return {"ok": True}
 
 
 @router.post("/jobs")
@@ -72,8 +103,15 @@ async def job_events(job_id: str):
 
 @router.patch("/jobs/{job_id}/sentences")
 async def update_sentences(job_id: str, request: UpdateSentencesRequest):
-    if not manager.update_sentences(job_id, request.sentences):
+    if not await manager.update_sentences(job_id, request.sentences):
         raise HTTPException(400, "Cannot update sentences in current state")
+    return {"ok": True}
+
+
+@router.patch("/jobs/{job_id}/style")
+async def update_style(job_id: str, request: TextStyleRequest):
+    if not manager.update_style(job_id, request.model_dump()):
+        raise HTTPException(400, "Cannot update style in current state")
     return {"ok": True}
 
 
@@ -140,6 +178,63 @@ async def get_video(job_id: str):
     if not path.exists():
         raise HTTPException(404, "Video file not found")
     return FileResponse(path, media_type="video/mp4", filename="slideshow.mp4")
+
+
+@router.get("/settings/keys")
+async def get_api_key_status():
+    from src.config import settings
+
+    def mask(key: str) -> dict:
+        if not key:
+            return {"configured": False, "masked": ""}
+        return {"configured": True, "masked": f"...{key[-4:]}"}
+
+    return {
+        "openai": mask(settings.openai_api_key),
+        "unsplash": mask(settings.unsplash_access_key),
+        "fireworks": mask(settings.fireworks_api_key),
+        "elevenlabs": mask(settings.elevenlabs_api_key),
+        "perplexity": mask(settings.perplexity_api_key),
+        "replicate": mask(settings.replicate_api_token),
+    }
+
+
+@router.get("/unsplash/search")
+async def search_unsplash(q: str, page: int = 1):
+    """Proxy Unsplash search to avoid exposing API key to frontend."""
+    import httpx
+    from src.config import settings
+
+    if not settings.unsplash_access_key:
+        raise HTTPException(500, "Unsplash API key is not configured")
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.get(
+            "https://api.unsplash.com/search/photos",
+            params={
+                "query": q,
+                "orientation": "portrait",
+                "per_page": 9,
+                "page": page,
+            },
+            headers={"Authorization": f"Client-ID {settings.unsplash_access_key}"},
+        )
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, "Unsplash search failed")
+
+    data = resp.json()
+    return {
+        "results": [
+            {
+                "id": r["id"],
+                "url": r["urls"]["regular"],
+                "thumb": r["urls"]["small"],
+                "alt": r.get("alt_description", ""),
+            }
+            for r in data.get("results", [])
+        ],
+        "total": data.get("total", 0),
+    }
 
 
 @router.post("/upload/music")

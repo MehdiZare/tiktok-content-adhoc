@@ -8,6 +8,7 @@ __pycache__/
 apps/backend/output/
 apps/backend/jobs/
 apps/backend/uploads/
+*.db
 
 # Frontend
 node_modules/
@@ -15,6 +16,7 @@ node_modules/
 
 # Generated outputs
 output/
+outputs/
 *.mp4
 *.mp3
 
